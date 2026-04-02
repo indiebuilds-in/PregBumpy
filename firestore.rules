@@ -1,0 +1,167 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: /users/{uid}
+    // Fields:
+    //   - uid: string (required)
+    //   - displayName: string (required)
+    //   - dueDate: string (required, date format)
+    //   - currentWeek: number (optional)
+    //   - photoURL: string (optional)
+    //   - createdAt: timestamp (required)
+    //
+    // Collection: /users/{uid}/symptoms/{logId}
+    // Fields:
+    //   - uid: string (required)
+    //   - name: string (required, max 50 chars)
+    //   - severity: string (required, enum: low, medium, high)
+    //   - timestamp: timestamp (required)
+    //   - notes: string (optional, max 500 chars)
+    //
+    // Collection: /users/{uid}/weight/{logId}
+    // Fields:
+    //   - uid: string (required)
+    //   - weight: number (required, positive)
+    //   - date: string (required, date format)
+    //
+    // Collection: /users/{uid}/appointments/{aptId}
+    // Fields:
+    //   - uid: string (required)
+    //   - title: string (required, max 100 chars)
+    //   - date: timestamp (required)
+    //   - location: string (optional, max 200 chars)
+    //   - type: string (required, enum: checkup, ultrasound, lab, other)
+    //   - notes: string (optional, max 500 chars)
+    //
+    // Collection: /users/{uid}/mood/{logId}
+    // Fields:
+    //   - uid: string (required)
+    //   - mood: number (required, 0-4)
+    //   - timestamp: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "indiebuilds.in@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'dueDate', 'createdAt']) &&
+             data.uid == request.auth.uid &&
+             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() < 100 &&
+             isValidDateString(data.dueDate) &&
+             data.createdAt is timestamp &&
+             (!('role' in data) || data.role in ['admin', 'user']);
+    }
+
+    function isValidSymptom(data) {
+      return data.keys().hasAll(['uid', 'name', 'severity', 'timestamp']) &&
+             data.uid == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 50 &&
+             data.severity in ['low', 'medium', 'high'] &&
+             data.timestamp is timestamp &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() < 500));
+    }
+
+    function isValidWeight(data) {
+      return data.keys().hasAll(['uid', 'weight', 'date']) &&
+             data.uid == request.auth.uid &&
+             data.weight is number && data.weight > 0 && data.weight < 500 &&
+             isValidDateString(data.date);
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['uid', 'title', 'date', 'type']) &&
+             data.uid == request.auth.uid &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 100 &&
+             data.date is timestamp &&
+             data.type in ['checkup', 'ultrasound', 'lab', 'other'] &&
+             (!('location' in data) || (data.location is string && data.location.size() < 200)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() < 500));
+    }
+
+    function isValidMood(data) {
+      return data.keys().hasAll(['uid', 'mood', 'timestamp']) &&
+             data.uid == request.auth.uid &&
+             data.mood is number && data.mood >= 0 && data.mood <= 4 &&
+             data.timestamp is timestamp;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) && isValidUser(request.resource.data) && (!('role' in request.resource.data) || request.resource.data.role == 'user')) || isAdmin();
+      allow update: if (isOwner(userId) && isValidUser(request.resource.data) && 
+                      request.resource.data.uid == resource.data.uid &&
+                      request.resource.data.createdAt == resource.data.createdAt &&
+                      (!('role' in request.resource.data) || request.resource.data.role == resource.data.role)) || isAdmin();
+      
+      match /symptoms/{logId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) && isValidSymptom(request.resource.data)) || isAdmin();
+        allow update: if (isOwner(userId) && isValidSymptom(request.resource.data)) || isAdmin();
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /weight/{logId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) && isValidWeight(request.resource.data)) || isAdmin();
+        allow update: if (isOwner(userId) && isValidWeight(request.resource.data)) || isAdmin();
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /appointments/{aptId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) && isValidAppointment(request.resource.data)) || isAdmin();
+        allow update: if (isOwner(userId) && isValidAppointment(request.resource.data)) || isAdmin();
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /mood/{logId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) && isValidMood(request.resource.data)) || isAdmin();
+        allow update: if (isOwner(userId) && isValidMood(request.resource.data)) || isAdmin();
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Stores user pregnancy information and settings.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The user's unique ID." },
+        "displayName": { "type": "string", "description": "User's full name." },
+        "dueDate": { "type": "string", "format": "date", "description": "The estimated due date." },
+        "currentWeek": { "type": "integer", "description": "The current week of pregnancy." },
+        "photoURL": { "type": "string", "description": "URL to the user's profile photo." },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "dueDate"]
+    },
+    "SymptomLog": {
+      "title": "Symptom Log",
+      "description": "A log of a pregnancy symptom.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Owner's UID." },
+        "name": { "type": "string", "description": "Name of the symptom." },
+        "severity": { "type": "string", "enum": ["low", "medium", "high"] },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string" }
+      },
+      "required": ["uid", "name", "severity", "timestamp"]
+    },
+    "WeightLog": {
+      "title": "Weight Log",
+      "description": "A record of the user's weight.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "weight": { "type": "number" },
+        "date": { "type": "string", "format": "date" }
+      },
+      "required": ["uid", "weight", "date"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "A scheduled medical appointment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "title": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "location": { "type": "string" },
+        "type": { "type": "string", "enum": ["checkup", "ultrasound", "lab", "other"] },
+        "notes": { "type": "string" }
+      },
+      "required": ["uid", "title", "date", "type"]
+    },
+    "MoodLog": {
+      "title": "Mood Log",
+      "description": "A record of the user's mood.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "mood": { "type": "integer", "description": "Mood rating from 0 to 4." },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "mood", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "UserProfile",
+      "description": "User profile document."
+    },
+    "/users/{uid}/symptoms/{logId}": {
+      "schema": "SymptomLog",
+      "description": "User's symptom logs."
+    },
+    "/users/{uid}/weight/{logId}": {
+      "schema": "WeightLog",
+      "description": "User's weight history."
+    },
+    "/users/{uid}/appointments/{aptId}": {
+      "schema": "Appointment",
+      "description": "User's scheduled appointments."
+    },
+    "/users/{uid}/mood/{logId}": {
+      "schema": "MoodLog",
+      "description": "User's mood logs."
+    }
+  }
+}

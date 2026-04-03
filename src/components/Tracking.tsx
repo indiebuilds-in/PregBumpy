@@ -6,6 +6,9 @@ import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, delete
 import { db, auth, handleFirestoreError, OperationType } from '../firebase';
 import { cn } from '@/src/lib/utils';
 import { SymptomLog, WeightLog, MoodLog } from '../types';
+import { hapticFeedback } from '../lib/haptics';
+
+const MOOD_EMOJIS = ['😭', '😔', '😫', '😠', '😐', '😌', '😊', '🥰', '🤩'];
 
 export default function Tracking() {
   const [symptoms, setSymptoms] = useState<SymptomLog[]>([]);
@@ -62,6 +65,7 @@ export default function Tracking() {
   const handleAddLog = async () => {
     if (!auth.currentUser) return;
     const userId = auth.currentUser.uid;
+    hapticFeedback.medium();
 
     try {
       if (logType === 'symptom') {
@@ -85,16 +89,19 @@ export default function Tracking() {
         });
       }
       setShowAddModal(false);
+      hapticFeedback.success();
       // Reset forms
       setSymptomName('');
       setWeight('');
     } catch (err) {
+      hapticFeedback.error();
       handleFirestoreError(err, OperationType.CREATE, `users/${userId}/${logType}`);
     }
   };
 
   const deleteLog = async (id: string, type: string) => {
     if (!auth.currentUser) return;
+    hapticFeedback.light();
     try {
       await deleteDoc(doc(db, `users/${auth.currentUser.uid}/${type}`, id));
     } catch (err) {
@@ -243,8 +250,8 @@ export default function Tracking() {
           </div>
           <h3 className="font-bold text-slate-900">How are you feeling?</h3>
         </div>
-        <div className="flex justify-between items-center px-2">
-          {['😔', '😐', '😊', '🥰', '🤩'].map((emoji, i) => {
+        <div className="flex flex-wrap justify-center gap-2 px-2">
+          {MOOD_EMOJIS.map((emoji, i) => {
             const isSelected = moodLogs.length > 0 && moodLogs[0].mood === i;
             return (
               <motion.button
@@ -253,13 +260,16 @@ export default function Tracking() {
                 whileTap={{ scale: 0.9 }}
                 onClick={async () => {
                   if (!auth.currentUser) return;
+                  hapticFeedback.light();
                   try {
                     await addDoc(collection(db, `users/${auth.currentUser.uid}/mood`), {
                       uid: auth.currentUser.uid,
                       mood: i,
                       timestamp: serverTimestamp()
                     });
+                    hapticFeedback.success();
                   } catch (err) {
+                    hapticFeedback.error();
                     handleFirestoreError(err, OperationType.CREATE, `users/${auth.currentUser.uid}/mood`);
                   }
                 }}
@@ -368,8 +378,8 @@ export default function Tracking() {
               {logType === 'mood' && (
                 <div className="space-y-4">
                   <label className="text-sm font-bold text-slate-700 block text-center">How are you feeling right now?</label>
-                  <div className="flex justify-between items-center px-2">
-                    {['😔', '😐', '😊', '🥰', '🤩'].map((emoji, i) => (
+                  <div className="flex flex-wrap justify-center gap-2 px-2">
+                    {MOOD_EMOJIS.map((emoji, i) => (
                       <button
                         key={i}
                         onClick={() => setSelectedMood(i)}

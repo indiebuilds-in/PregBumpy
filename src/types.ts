@@ -42,3 +42,11 @@ export interface MoodLog {
   mood: number;
   timestamp: any;
 }
+
+export interface Goal {
+  id: string;
+  uid: string;
+  text: string;
+  completed: boolean;
+  createdAt: any;
+}

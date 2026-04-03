@@ -1,21 +1,52 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Settings, Bell, Shield, Globe, LogOut, ChevronRight, Heart, Baby, Activity, Edit2, X, Check, Loader2 } from 'lucide-react';
+import { Settings, Bell, Shield, Globe, LogOut, ChevronRight, Heart, Baby, Activity, Edit2, X, Check, Loader2, Calculator } from 'lucide-react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { cn } from '@/src/lib/utils';
+import { hapticFeedback } from '../lib/haptics';
 
 interface ProfileProps {
   profile: any;
+  setScreen: (screen: any) => void;
 }
 
-export default function Profile({ profile }: ProfileProps) {
+export default function Profile({ profile, setScreen }: ProfileProps) {
   const [isEditing, setIsEditing] = useState(false);
+  const [isCalculating, setIsCalculating] = useState(false);
   const [editName, setEditName] = useState(profile?.displayName || '');
   const [editDueDate, setEditDueDate] = useState(profile?.dueDate || '');
+  const [lmpDate, setLmpDate] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [activeModal, setActiveModal] = useState<string | null>(null);
 
-  const handleLogout = () => auth.signOut();
+  const dueDateStr = profile?.dueDate;
+  let daysRemaining = 0;
+  let currentWeek = profile?.currentWeek || 18;
+  
+  if (dueDateStr) {
+    const today = new Date();
+    const due = new Date(dueDateStr);
+    const diffTime = due.getTime() - today.getTime();
+    daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const daysPregnant = 280 - daysRemaining;
+    currentWeek = Math.max(1, Math.min(42, Math.floor(daysPregnant / 7)));
+  }
+
+  const handleLogout = () => {
+    hapticFeedback.medium();
+    auth.signOut();
+  };
+
+  const handleCalculateDueDate = () => {
+    if (!lmpDate) return;
+    const lmp = new Date(lmpDate);
+    // Add 280 days
+    lmp.setDate(lmp.getDate() + 280);
+    setEditDueDate(lmp.toISOString().split('T')[0]);
+    setIsCalculating(false);
+    hapticFeedback.success();
+  };
 
   const handleSave = async () => {
     if (!auth.currentUser) return;
@@ -70,11 +101,11 @@ export default function Profile({ profile }: ProfileProps) {
       {/* Stats Cards */}
       <div className="grid grid-cols-2 gap-4">
         <div className="glass-card p-4 rounded-3xl text-center space-y-1">
-          <span className="text-2xl font-bold text-primary">{profile?.currentWeek || 18}</span>
+          <span className="text-2xl font-bold text-primary">{currentWeek}</span>
           <p className="text-xs text-slate-500 font-medium">Weeks Pregnant</p>
         </div>
         <div className="glass-card p-4 rounded-3xl text-center space-y-1">
-          <span className="text-2xl font-bold text-secondary">154</span>
+          <span className="text-2xl font-bold text-secondary">{daysRemaining > 0 ? daysRemaining : 0}</span>
           <p className="text-xs text-slate-500 font-medium">Days to Go</p>
         </div>
       </div>
@@ -107,7 +138,16 @@ export default function Profile({ profile }: ProfileProps) {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-bold text-slate-700">Due Date</label>
+                  <div className="flex justify-between items-center">
+                    <label className="text-sm font-bold text-slate-700">Due Date</label>
+                    <button 
+                      onClick={() => setIsCalculating(true)}
+                      className="text-xs text-primary font-bold flex items-center space-x-1"
+                    >
+                      <Calculator className="w-3 h-3" />
+                      <span>Calculate</span>
+                    </button>
+                  </div>
                   <input 
                     type="date" 
                     value={editDueDate}
@@ -129,17 +169,113 @@ export default function Profile({ profile }: ProfileProps) {
         )}
       </AnimatePresence>
 
+      {/* Calculate Due Date Modal */}
+      <AnimatePresence>
+        {isCalculating && (
+          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[70] flex items-end sm:items-center justify-center p-4">
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              className="bg-white w-full max-w-md rounded-t-[32px] sm:rounded-[32px] p-8 space-y-6 shadow-2xl"
+            >
+              <div className="flex justify-between items-center">
+                <h3 className="text-xl font-bold text-slate-900">Calculate Due Date</h3>
+                <button onClick={() => setIsCalculating(false)} className="p-2 text-slate-400 hover:text-slate-600">
+                  <X className="w-6 h-6" />
+                </button>
+              </div>
+
+              <div className="space-y-4">
+                <p className="text-sm text-slate-500">
+                  Enter the first day of your last menstrual period (LMP) to estimate your due date.
+                </p>
+                <div className="space-y-2">
+                  <label className="text-sm font-bold text-slate-700">First Day of LMP</label>
+                  <input 
+                    type="date" 
+                    value={lmpDate}
+                    onChange={(e) => setLmpDate(e.target.value)}
+                    className="w-full p-4 bg-slate-50 rounded-2xl border-none focus:ring-2 focus:ring-primary/20"
+                  />
+                </div>
+              </div>
+
+              <button
+                onClick={handleCalculateDueDate}
+                disabled={!lmpDate}
+                className="w-full py-4 bg-primary text-white rounded-2xl font-bold text-lg shadow-lg shadow-primary/20 hover:opacity-90 transition-opacity disabled:opacity-50"
+              >
+                Calculate
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Generic Info Modal */}
+      <AnimatePresence>
+        {activeModal && (
+          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-end sm:items-center justify-center p-4">
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              className="bg-white w-full max-w-md rounded-t-[32px] sm:rounded-[32px] p-8 space-y-6 shadow-2xl"
+            >
+              <div className="flex justify-between items-center">
+                <h3 className="text-xl font-bold text-slate-900 capitalize">{activeModal.replace('-', ' ')}</h3>
+                <button onClick={() => setActiveModal(null)} className="p-2 text-slate-400 hover:text-slate-600">
+                  <X className="w-6 h-6" />
+                </button>
+              </div>
+              <div className="py-8 text-center text-slate-500">
+                <p>This feature is coming soon!</p>
+              </div>
+              <button
+                onClick={() => setActiveModal(null)}
+                className="w-full py-4 bg-slate-100 text-slate-700 rounded-2xl font-bold text-lg hover:bg-slate-200 transition-colors"
+              >
+                Close
+              </button>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Menu Sections */}
       <div className="space-y-6">
         <MenuSection title="Medical Info">
-          <MenuItem icon={<Heart className="text-red-400" />} title="Health Records" />
-          <MenuItem icon={<Activity className="text-blue-400" />} title="Symptom History" />
+          <MenuItem 
+            icon={<Heart className="text-red-400" />} 
+            title="Health Records" 
+            onClick={() => { hapticFeedback.light(); setScreen('track'); }}
+          />
+          <MenuItem 
+            icon={<Activity className="text-blue-400" />} 
+            title="Symptom History" 
+            onClick={() => { hapticFeedback.light(); setScreen('track'); }}
+          />
         </MenuSection>
 
         <MenuSection title="Settings">
-          <MenuItem icon={<Bell className="text-orange-400" />} title="Notifications" badge="3" />
-          <MenuItem icon={<Shield className="text-green-400" />} title="Privacy & Security" />
-          <MenuItem icon={<Globe className="text-indigo-400" />} title="Language" value="English" />
+          <MenuItem 
+            icon={<Bell className="text-orange-400" />} 
+            title="Notifications" 
+            badge="3" 
+            onClick={() => { hapticFeedback.light(); setActiveModal('notifications'); }}
+          />
+          <MenuItem 
+            icon={<Shield className="text-green-400" />} 
+            title="Privacy & Security" 
+            onClick={() => { hapticFeedback.light(); setActiveModal('privacy-security'); }}
+          />
+          <MenuItem 
+            icon={<Globe className="text-indigo-400" />} 
+            title="Language" 
+            value="English" 
+            onClick={() => { hapticFeedback.light(); setActiveModal('language'); }}
+          />
         </MenuSection>
 
         <button 
@@ -165,9 +301,12 @@ function MenuSection({ title, children }: { title: string; children: React.React
   );
 }
 
-function MenuItem({ icon, title, value, badge }: { icon: any; title: string; value?: string; badge?: string }) {
+function MenuItem({ icon, title, value, badge, onClick }: { icon: any; title: string; value?: string; badge?: string; onClick?: () => void }) {
   return (
-    <button className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-colors border-b border-slate-50 last:border-none">
+    <button 
+      onClick={onClick}
+      className="w-full flex items-center justify-between p-4 hover:bg-slate-50 transition-colors border-b border-slate-50 last:border-none"
+    >
       <div className="flex items-center space-x-4">
         <div className="p-2 rounded-xl bg-white shadow-sm">
           {React.cloneElement(icon as React.ReactElement<any>, { className: cn("w-5 h-5", (icon as any).props.className) })}

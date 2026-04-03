@@ -81,15 +81,20 @@ export default function App() {
     } catch (error: any) {
       if (error.code === 'auth/popup-closed-by-user') {
         console.log("Login cancelled by user.");
+      } else if (error.code === 'auth/unauthorized-domain') {
+        const domain = window.location.hostname;
+        console.error(`Unauthorized domain: ${domain}. Please add it to your Firebase Console > Authentication > Settings > Authorized domains.`);
+        alert(`Login failed: This domain (${domain}) is not authorized in your Firebase project. Please add it to "Authorized domains" in your Firebase Console.`);
       } else {
         console.error("Login failed:", error);
+        alert(`Login failed: ${error.message}. Check your Firebase configuration and authorized domains.`);
       }
     } finally {
       setIsLoggingIn(false);
     }
   };
 
-  const handleOnboardingComplete = async () => {
+  const handleOnboardingComplete = async (data: { dueDate: string; currentWeek: number }) => {
     if (!user) {
       await handleLogin();
       return;
@@ -100,8 +105,8 @@ export default function App() {
       await setDoc(userDocRef, {
         uid: user.uid,
         displayName: user.displayName || 'Mom',
-        dueDate: '2026-09-12', // Mock default
-        currentWeek: 18,
+        dueDate: data.dueDate,
+        currentWeek: data.currentWeek,
         photoURL: user.photoURL,
         createdAt: serverTimestamp()
       });
@@ -138,7 +143,12 @@ export default function App() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
               >
-                <Onboarding onComplete={handleOnboardingComplete} isLoading={isLoggingIn} />
+                <Onboarding 
+                  onComplete={handleOnboardingComplete} 
+                  onLogin={handleLogin}
+                  isLoggedIn={!!user}
+                  isLoading={isLoggingIn} 
+                />
               </motion.div>
             )}
 
@@ -182,7 +192,7 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
               >
-                <Calendar />
+                <Calendar profile={profile} />
               </motion.div>
             )}
 
@@ -193,7 +203,7 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
               >
-                <Profile profile={profile} />
+                <Profile profile={profile} setScreen={setScreen} />
               </motion.div>
             )}
           </AnimatePresence>

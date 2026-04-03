@@ -11,6 +11,7 @@
         "currentWeek": { "type": "integer", "description": "The current week of pregnancy." },
         "photoURL": { "type": "string", "description": "URL to the user's profile photo." },
         "role": { "type": "string", "enum": ["admin", "user"] },
+        "completedMilestones": { "type": "array", "items": { "type": "integer" } },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "dueDate"]
@@ -59,10 +60,22 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
-        "mood": { "type": "integer", "description": "Mood rating from 0 to 4." },
+        "mood": { "type": "integer", "description": "Mood rating from 0 to 8." },
         "timestamp": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "mood", "timestamp"]
+    },
+    "Goal": {
+      "title": "Goal",
+      "description": "A weekly goal for the user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "text": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "text", "completed", "createdAt"]
     }
   },
   "firestore": {
@@ -85,6 +98,10 @@
     "/users/{uid}/mood/{logId}": {
       "schema": "MoodLog",
       "description": "User's mood logs."
+    },
+    "/users/{uid}/goals/{goalId}": {
+      "schema": "Goal",
+      "description": "User's weekly goals."
     }
   }
 }

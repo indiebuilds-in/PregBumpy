@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronRight, Sparkles, Heart, Activity, Loader2 } from 'lucide-react';
+import { ChevronRight, Sparkles, Heart, Activity, Loader2, Calendar as CalendarIcon } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 
 interface OnboardingProps {
-  onComplete: () => void;
+  onComplete: (data: { dueDate: string; currentWeek: number }) => void;
+  onLogin: () => void;
+  isLoggedIn: boolean;
   isLoading?: boolean;
 }
 
@@ -29,16 +31,91 @@ const slides = [
   }
 ];
 
-export default function Onboarding({ onComplete, isLoading }: OnboardingProps) {
+export default function Onboarding({ onComplete, onLogin, isLoggedIn, isLoading }: OnboardingProps) {
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [dueDate, setDueDate] = useState('');
+  const [currentWeek, setCurrentWeek] = useState<number | ''>('');
 
   const nextSlide = () => {
     if (currentSlide === slides.length - 1) {
-      onComplete();
+      onLogin();
     } else {
       setCurrentSlide(prev => prev + 1);
     }
   };
+
+  const handleFinish = () => {
+    if (dueDate && currentWeek !== '') {
+      onComplete({ dueDate, currentWeek: Number(currentWeek) });
+    }
+  };
+
+  if (isLoggedIn) {
+    return (
+      <div className="fixed inset-0 bg-cream flex flex-col items-center justify-between p-8 z-50">
+        <div className="flex-1 flex flex-col items-center justify-center w-full max-w-md">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="flex flex-col items-center text-center space-y-8 w-full"
+          >
+            <div className="p-8 rounded-full mb-4 bg-primary/10">
+              <CalendarIcon className="w-16 h-16 text-primary" />
+            </div>
+            <div className="space-y-4 w-full">
+              <h1 className="text-3xl font-bold text-slate-900 tracking-tight">
+                Almost there!
+              </h1>
+              <p className="text-slate-500 text-lg leading-relaxed">
+                Let's personalize your experience.
+              </p>
+              
+              <div className="space-y-4 text-left mt-8">
+                <div className="space-y-2">
+                  <label className="text-sm font-bold text-slate-700">Estimated Due Date</label>
+                  <input 
+                    type="date" 
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="w-full p-4 bg-white rounded-2xl border-none focus:ring-2 focus:ring-primary/20 shadow-sm"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-bold text-slate-700">Current Week of Pregnancy</label>
+                  <input 
+                    type="number" 
+                    min="1"
+                    max="42"
+                    value={currentWeek}
+                    onChange={(e) => setCurrentWeek(e.target.value ? Number(e.target.value) : '')}
+                    placeholder="e.g. 18"
+                    className="w-full p-4 bg-white rounded-2xl border-none focus:ring-2 focus:ring-primary/20 shadow-sm"
+                  />
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+
+        <div className="w-full max-w-md pb-8">
+          <button
+            onClick={handleFinish}
+            disabled={isLoading || !dueDate || currentWeek === ''}
+            className="w-full bg-primary text-white py-4 rounded-2xl font-semibold text-lg shadow-lg shadow-primary/20 flex items-center justify-center space-x-2 hover:opacity-90 transition-opacity active:scale-[0.98] disabled:opacity-50"
+          >
+            {isLoading ? (
+              <Loader2 className="w-6 h-6 animate-spin" />
+            ) : (
+              <>
+                <span>Complete Setup</span>
+                <ChevronRight className="w-5 h-5" />
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 bg-cream flex flex-col items-center justify-between p-8 z-50">

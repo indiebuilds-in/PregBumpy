@@ -1,7 +1,38 @@
-/* index.css */
-/* Tailwind is not available per user request for the Weight Tracker app */
-body {
-  margin: 0;
-  padding: 0;
-  overflow-x: hidden;
+@import "tailwindcss";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@theme {
+  --font-sans: "Outfit", "Inter", ui-sans-serif, system-ui, sans-serif;
+  
+  --color-primary: #FF8E9E; /* Soft Pink */
+  --color-secondary: #FFB7C5; /* Lighter Pink */
+  --color-accent: #FFDAB9; /* Peach */
+  --color-cream: #FFF5F7; /* Very Soft Pink/White */
+  --color-slate-900: #2D3436;
+  
+  --radius-xl: 20px;
+  --radius-2xl: 32px;
+  --radius-3xl: 40px;
+  
+  --shadow-soft: 0 10px 30px -5px rgba(255, 142, 158, 0.15);
+}
+
+@layer base {
+  body {
+    @apply bg-cream text-slate-900 font-sans antialiased;
+  }
+}
+
+.glass-card {
+  @apply bg-white/90 backdrop-blur-lg border border-white/40 shadow-soft;
+}
+
+.gradient-primary {
+  @apply bg-gradient-to-br from-[#FF8E9E] to-[#FFB7C5];
+}
+
+.gradient-peach {
+  @apply bg-gradient-to-br from-[#FFDAB9] to-[#FFB7C5];
 }

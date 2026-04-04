@@ -19,11 +19,13 @@ import BottomNav from './components/BottomNav';
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('onboarding');
+  const [trackTab, setTrackTab] = useState<'health' | 'symptoms'>('health');
   const [isLoaded, setIsLoaded] = useState(false);
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [profile, setProfile] = useState<any>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(false);
 
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -55,9 +57,14 @@ export default function App() {
     const userDocRef = doc(db, 'users', user.uid);
     const unsubscribeProfile = onSnapshot(userDocRef, (snapshot) => {
       if (snapshot.exists()) {
-        setProfile(snapshot.data());
-        if (screen === 'onboarding') {
-          setScreen('dashboard');
+        const data = snapshot.data();
+        setProfile(data);
+        if (screen === 'onboarding' && !showWelcome) {
+          setShowWelcome(true);
+          setScreen('welcome');
+          setTimeout(() => {
+            setScreen('dashboard');
+          }, 3000);
         }
       } else {
         setScreen('onboarding');
@@ -116,26 +123,59 @@ export default function App() {
     }
   };
 
+  const updateProfile = async (data: any) => {
+    if (!user) return;
+    try {
+      const userDocRef = doc(db, 'users', user.uid);
+      await setDoc(userDocRef, { ...profile, ...data }, { merge: true });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
+    }
+  };
+
   if (!isLoaded) return null;
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] flex justify-center items-start sm:py-8 font-sans">
+    <div className="min-h-screen bg-[#FFF5F7] flex justify-center items-start sm:py-8 font-sans">
       {/* Mobile Container */}
       <div className="w-full max-w-[430px] min-h-screen sm:min-h-[844px] sm:rounded-[48px] bg-cream shadow-2xl overflow-hidden relative border-[8px] border-slate-900/5 sm:border-slate-900">
         
-        {/* Status Bar Mock */}
-        <div className="h-12 flex justify-between items-center px-8 pt-4 pb-2 text-slate-900 font-bold text-sm z-50">
-          <span>9:41</span>
-          <div className="flex items-center space-x-1.5">
-            <div className="w-4 h-4 rounded-full border-2 border-slate-900/20" />
-            <div className="w-4 h-4 rounded-full border-2 border-slate-900/20" />
-            <div className="w-6 h-3 rounded-sm border-2 border-slate-900/20" />
-          </div>
-        </div>
-
         {/* Screen Content */}
-        <main className="px-6 pt-4 pb-24 overflow-y-auto max-h-[calc(100vh-48px)] sm:max-h-[796px] scrollbar-hide">
+        <main className="px-6 pt-8 pb-24 overflow-y-auto h-screen sm:h-[844px] scrollbar-hide">
           <AnimatePresence mode="wait">
+            {screen === 'welcome' && (
+              <motion.div
+                key="welcome"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="h-full flex flex-col items-center justify-center space-y-6 text-center"
+              >
+                <motion.div
+                  initial={{ scale: 0.5, rotate: -20 }}
+                  animate={{ scale: 1, rotate: 0 }}
+                  transition={{ type: "spring", stiffness: 260, damping: 20 }}
+                  className="w-32 h-32 bg-primary/10 rounded-[40px] flex items-center justify-center text-6xl shadow-xl shadow-primary/10"
+                >
+                  🤰
+                </motion.div>
+                <div className="space-y-2">
+                  <h1 className="text-3xl font-bold text-slate-900">Welcome Back!</h1>
+                  <p className="text-slate-500 font-medium">Preparing your pregnancy journey...</p>
+                </div>
+                <div className="flex space-x-2">
+                  {[0, 1, 2].map((i) => (
+                    <motion.div
+                      key={i}
+                      animate={{ y: [0, -10, 0] }}
+                      transition={{ repeat: Infinity, duration: 1, delay: i * 0.2 }}
+                      className="w-3 h-3 bg-primary rounded-full"
+                    />
+                  ))}
+                </div>
+              </motion.div>
+            )}
+
             {screen === 'onboarding' && (
               <motion.div
                 key="onboarding"
@@ -159,7 +199,7 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
               >
-                <Dashboard profile={profile} setScreen={setScreen} />
+                <Dashboard profile={profile} setScreen={setScreen} updateProfile={updateProfile} setTrackTab={setTrackTab} />
               </motion.div>
             )}
 
@@ -170,7 +210,7 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
               >
-                <Tracking />
+                <Tracking activeTab={trackTab} setActiveTab={setTrackTab} />
               </motion.div>
             )}
 
@@ -192,7 +232,7 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
               >
-                <Calendar profile={profile} />
+                <Calendar />
               </motion.div>
             )}
 
@@ -203,7 +243,18 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
               >
-                <Profile profile={profile} setScreen={setScreen} />
+                <Profile profile={profile} />
+              </motion.div>
+            )}
+
+            {screen === 'baby' && (
+              <motion.div
+                key="baby"
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+              >
+                <BabyVisualization profile={profile} setScreen={setScreen} />
               </motion.div>
             )}
           </AnimatePresence>
@@ -220,3 +271,5 @@ export default function App() {
     </div>
   );
 }
+
+import BabyVisualization from './components/BabyVisualization';

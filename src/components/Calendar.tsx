@@ -1,498 +1,334 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronLeft, ChevronRight, Plus, MapPin, Clock, X, Trash2, CheckCircle2, Circle, Heart } from 'lucide-react';
-import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, deleteDoc, doc, Timestamp, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus, Clock, MapPin, CheckCircle2, Circle, X, CalendarDays, Trash2 } from 'lucide-react';
+import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp, updateDoc, doc, deleteDoc, where, Timestamp } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from '../firebase';
-import { cn } from '@/src/lib/utils';
 import { Appointment } from '../types';
+import { cn } from '@/src/lib/utils';
 import { hapticFeedback } from '../lib/haptics';
 
-const days = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-
-export const PREGNANCY_MILESTONES = [
-  { 
-    week: 8, 
-    title: "First Ultrasound & Checkup", 
-    type: "ultrasound", 
-    description: "Confirm heartbeat and date.",
-    precautions: ["Avoid raw fish and unpasteurized cheese", "Limit caffeine to <200mg/day"],
-    medicines: ["Prenatal vitamins with 400mcg Folic Acid"]
-  },
-  { 
-    week: 12, 
-    title: "NIPT / First Trimester Screen", 
-    type: "lab", 
-    description: "Genetic screening and nuchal translucency.",
-    precautions: ["Stay hydrated", "Gentle exercise like walking"],
-    medicines: ["Continue Prenatal vitamins"]
-  },
-  { 
-    week: 16, 
-    title: "Routine Checkup", 
-    type: "checkup", 
-    description: "Check baby's growth and heartbeat.",
-    precautions: ["Sleep on your side", "Monitor for unusual discharge"],
-    medicines: ["Iron supplements if prescribed"]
-  },
-  { 
-    week: 20, 
-    title: "Anatomy Scan (Ultrasound)", 
-    type: "ultrasound", 
-    description: "Detailed check of baby's organs.",
-    precautions: ["Wear comfortable shoes", "Stretch regularly to avoid cramps"],
-    medicines: ["Continue Prenatal vitamins"]
-  },
-  { 
-    week: 24, 
-    title: "Glucose Screening Test", 
-    type: "lab", 
-    description: "Screening for gestational diabetes.",
-    precautions: ["Eat small, frequent meals", "Watch sugar intake"],
-    medicines: ["Continue Prenatal vitamins"]
-  },
-  { 
-    week: 28, 
-    title: "Routine Checkup & Rhogam", 
-    type: "checkup", 
-    description: "Check growth, blood pressure, and Rh status.",
-    precautions: ["Count baby's kicks daily", "Watch for swelling in hands/feet"],
-    medicines: ["Rhogam injection if Rh-negative"]
-  },
-  { 
-    week: 32, 
-    title: "Routine Checkup", 
-    type: "checkup", 
-    description: "Monitor baby's position and growth.",
-    precautions: ["Pack your hospital bag", "Practice breathing exercises"],
-    medicines: ["Continue Prenatal vitamins"]
-  },
-  { 
-    week: 36, 
-    title: "GBS Swab & Checkup", 
-    type: "lab", 
-    description: "Group B Strep test and birth plan discussion.",
-    precautions: ["Finalize birth plan", "Install car seat"],
-    medicines: ["Continue Prenatal vitamins"]
-  },
-  { 
-    week: 38, 
-    title: "Weekly Checkup", 
-    type: "checkup", 
-    description: "Cervical check and monitor for labor signs.",
-    precautions: ["Rest as much as possible", "Monitor for contractions"],
-    medicines: ["Continue Prenatal vitamins"]
-  },
-  { 
-    week: 40, 
-    title: "Due Date Checkup", 
-    type: "checkup", 
-    description: "Discuss induction if baby hasn't arrived.",
-    precautions: ["Stay close to home", "Keep hospital bag ready"],
-    medicines: ["Continue Prenatal vitamins"]
-  },
-];
-
-interface CalendarProps {
-  profile: any;
-}
-
-export default function Calendar({ profile }: CalendarProps) {
+export default function Calendar() {
+  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [viewDate, setViewDate] = useState(new Date());
   const [appointments, setAppointments] = useState<Appointment[]>([]);
-  const [showAddModal, setShowAddModal] = useState(false);
-  
-  // Form states
-  const [title, setTitle] = useState('');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const [location, setLocation] = useState('');
-  const [type, setType] = useState<'checkup' | 'ultrasound' | 'lab' | 'other'>('checkup');
-  const [activeTab, setActiveTab] = useState<'calendar' | 'milestones'>('calendar');
-
-  const completedMilestones: number[] = profile?.completedMilestones || [];
-  
-  let currentWeek = profile?.currentWeek || 18;
-  const dueDateStr = profile?.dueDate;
-  if (dueDateStr) {
-    const today = new Date();
-    const due = new Date(dueDateStr);
-    const diffTime = due.getTime() - today.getTime();
-    const daysRemaining = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    const daysPregnant = 280 - daysRemaining;
-    currentWeek = Math.max(1, Math.min(42, Math.floor(daysPregnant / 7)));
-  }
-
-  const toggleMilestone = async (week: number) => {
-    if (!auth.currentUser) return;
-    hapticFeedback.light();
-    const isCompleted = completedMilestones.includes(week);
-    try {
-      await updateDoc(doc(db, 'users', auth.currentUser.uid), {
-        completedMilestones: isCompleted ? arrayRemove(week) : arrayUnion(week)
-      });
-      if (!isCompleted) hapticFeedback.success();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${auth.currentUser.uid}`);
-    }
-  };
+  const [isAdding, setIsAdding] = useState(false);
+  const [newAppt, setNewAppt] = useState({ title: '', time: '10:00', location: '', type: 'checkup' });
+  const [visitTab, setVisitTab] = useState<'upcoming' | 'completed'>('upcoming');
 
   useEffect(() => {
     if (!auth.currentUser) return;
     const userId = auth.currentUser.uid;
-
-    const q = query(
-      collection(db, `users/${userId}/appointments`),
-      orderBy('date', 'asc')
-    );
-
+    const q = query(collection(db, `users/${userId}/appointments`), orderBy('date', 'asc'));
+    
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      setAppointments(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Appointment)));
+      setAppointments(snapshot.docs.map(doc => {
+        const data = doc.data();
+        return { 
+          id: doc.id, 
+          ...data,
+          date: data.date instanceof Timestamp ? data.date.toDate().toISOString().split('T')[0] : data.date
+        } as Appointment;
+      }));
     }, (err) => handleFirestoreError(err, OperationType.LIST, `users/${userId}/appointments`));
 
     return () => unsubscribe();
   }, []);
 
-  const handleAddAppointment = async () => {
-    if (!auth.currentUser || !title || !date || !time) return;
-    const userId = auth.currentUser.uid;
+  const weekDays = useMemo(() => {
+    const days = [];
+    const start = new Date(viewDate);
+    start.setDate(viewDate.getDate() - viewDate.getDay());
+    
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      days.push(d);
+    }
+    return days;
+  }, [viewDate]);
 
+  const handleAddAppointment = async () => {
+    if (!auth.currentUser || !newAppt.title) return;
+    const userId = auth.currentUser.uid;
+    hapticFeedback.medium();
+    
     try {
-      const dateTime = new Date(`${date}T${time}`);
+      const dateStr = selectedDate.toISOString().split('T')[0];
+      const dateTime = new Date(`${dateStr}T${newAppt.time}`);
+      
       await addDoc(collection(db, `users/${userId}/appointments`), {
         uid: userId,
-        title,
+        title: newAppt.title,
         date: Timestamp.fromDate(dateTime),
-        location,
-        type,
-        notes: ''
+        time: newAppt.time,
+        location: newAppt.location,
+        type: newAppt.type,
+        completed: false,
+        createdAt: serverTimestamp()
       });
-      setShowAddModal(false);
-      // Reset
-      setTitle('');
-      setDate('');
-      setTime('');
-      setLocation('');
+      setIsAdding(false);
+      setNewAppt({ title: '', time: '10:00', location: '', type: 'checkup' });
+      hapticFeedback.success();
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `users/${userId}/appointments`);
     }
   };
 
-  const deleteAppointment = async (id: string) => {
+  const toggleAppointment = async (appt: Appointment) => {
     if (!auth.currentUser) return;
+    hapticFeedback.light();
     try {
-      await deleteDoc(doc(db, `users/${auth.currentUser.uid}/appointments`, id));
+      await updateDoc(doc(db, `users/${auth.currentUser.uid}/appointments`, appt.id), {
+        completed: !appt.completed
+      });
+      hapticFeedback.success();
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `users/${auth.currentUser.uid}/appointments/${id}`);
+      handleFirestoreError(err, OperationType.UPDATE, `users/${auth.currentUser.uid}/appointments`);
     }
   };
 
+  const deleteAppointment = async (id: string) => {
+    if (!auth.currentUser) return;
+    hapticFeedback.medium();
+    try {
+      await deleteDoc(doc(db, `users/${auth.currentUser.uid}/appointments`, id));
+      hapticFeedback.success();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${auth.currentUser.uid}/appointments`);
+    }
+  };
+
+  const filteredAppointments = appointments.filter(a => {
+    const isUpcoming = visitTab === 'upcoming' ? !a.completed : a.completed;
+    return isUpcoming;
+  });
+
+  const hasEvent = (date: Date) => {
+    const dateStr = date.toISOString().split('T')[0];
+    return appointments.some(a => a.date === dateStr);
+  };
+
   return (
-    <div className="space-y-8 pb-32">
-      {/* Header */}
+    <div className="space-y-8 pb-24">
       <header className="flex justify-between items-center px-2">
-        <h1 className="text-2xl font-bold text-slate-900">Schedule</h1>
-        <button 
-          onClick={() => setShowAddModal(true)}
-          className="p-2 rounded-xl bg-primary/10 text-primary"
+        <h2 className="text-2xl font-bold text-slate-900">Calendar</h2>
+        <motion.button
+          whileTap={{ scale: 0.9 }}
+          onClick={() => setIsAdding(true)}
+          className="p-3 rounded-2xl bg-primary text-white shadow-lg shadow-primary/20"
         >
           <Plus className="w-6 h-6" />
-        </button>
+        </motion.button>
       </header>
 
-      {/* Tabs */}
-      <div className="flex bg-slate-100 p-1 rounded-2xl mx-2">
-        <button
-          onClick={() => setActiveTab('calendar')}
-          className={cn(
-            "flex-1 py-2 text-sm font-bold rounded-xl transition-all",
-            activeTab === 'calendar' ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-          )}
-        >
-          Calendar
-        </button>
-        <button
-          onClick={() => setActiveTab('milestones')}
-          className={cn(
-            "flex-1 py-2 text-sm font-bold rounded-xl transition-all",
-            activeTab === 'milestones' ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
-          )}
-        >
-          Milestones
-        </button>
-      </div>
-
-      {activeTab === 'calendar' ? (
-        <>
-          {/* Weekly Advice Section */}
-          <div className="glass-card rounded-3xl p-6 bg-primary/5 border border-primary/10 mx-2">
-            <div className="flex items-center space-x-3 mb-4">
-              <div className="p-2 rounded-xl bg-primary text-white">
-                <Heart className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-900">Week {currentWeek} Advice</h3>
-                <p className="text-xs text-slate-500">Expert medical guidance</p>
-              </div>
-            </div>
-            
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold text-primary uppercase tracking-wider">Precautions</h4>
-                <ul className="space-y-1">
-                  {(PREGNANCY_MILESTONES.find(m => m.week >= currentWeek)?.precautions || ["Stay hydrated", "Get plenty of rest"]).map((p, i) => (
-                    <li key={i} className="text-sm text-slate-600 flex items-start space-x-2">
-                      <span className="mt-1.5 w-1 h-1 rounded-full bg-primary flex-shrink-0" />
-                      <span>{p}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold text-secondary uppercase tracking-wider">Recommended Medicines</h4>
-                <ul className="space-y-1">
-                  {(PREGNANCY_MILESTONES.find(m => m.week >= currentWeek)?.medicines || ["Prenatal vitamins"]).map((m, i) => (
-                    <li key={i} className="text-sm text-slate-600 flex items-start space-x-2">
-                      <span className="mt-1.5 w-1 h-1 rounded-full bg-secondary flex-shrink-0" />
-                      <span>{m}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          {/* Monthly View */}
-          <div className="glass-card rounded-3xl p-6 space-y-6">
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-slate-900">April 2026</h3>
+      {/* Week Strip (Point 9) */}
+      <div className="glass-card rounded-[40px] p-6 space-y-6">
+        <div className="flex justify-between items-center">
+          <h3 className="font-bold text-slate-900">
+            {viewDate.toLocaleString('default', { month: 'long', year: 'numeric' })}
+          </h3>
           <div className="flex space-x-2">
-            <button className="p-2 rounded-xl hover:bg-slate-50 transition-colors">
-              <ChevronLeft className="w-5 h-5 text-slate-400" />
+            <button 
+              onClick={() => {
+                const d = new Date(viewDate);
+                d.setDate(d.getDate() - 7);
+                setViewDate(d);
+              }}
+              className="p-2 rounded-xl hover:bg-slate-100"
+            >
+              <ChevronLeft className="w-5 h-5" />
             </button>
-            <button className="p-2 rounded-xl hover:bg-slate-50 transition-colors">
-              <ChevronRight className="w-5 h-5 text-slate-400" />
+            <button 
+              onClick={() => {
+                const d = new Date(viewDate);
+                d.setDate(d.getDate() + 7);
+                setViewDate(d);
+              }}
+              className="p-2 rounded-xl hover:bg-slate-100"
+            >
+              <ChevronRight className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-7 gap-2">
-          {days.map((day, i) => (
-            <div key={i} className="text-center text-xs font-bold text-slate-400 py-2">
-              {day}
-            </div>
-          ))}
-          {Array.from({ length: 30 }).map((_, i) => {
-            const dayNum = i + 1;
-            const isToday = dayNum === 2;
-            const hasEvent = appointments.some(apt => {
-              const aptDate = apt.date?.toDate ? apt.date.toDate() : null;
-              return aptDate && aptDate.getDate() === dayNum && aptDate.getMonth() === 3; // April
-            });
+        <div className="flex justify-between">
+          {weekDays.map((date, i) => {
+            const isSelected = date.toDateString() === selectedDate.toDateString();
+            const isToday = date.toDateString() === new Date().toDateString();
+            const event = hasEvent(date);
+            
             return (
-              <motion.button
+              <button
                 key={i}
-                whileTap={{ scale: 0.9 }}
-                className={cn(
-                  "aspect-square rounded-xl flex flex-col items-center justify-center relative transition-all duration-300",
-                  isToday ? "bg-primary text-white shadow-lg shadow-primary/20" : "hover:bg-slate-50 text-slate-700"
-                )}
+                onClick={() => setSelectedDate(date)}
+                className="flex flex-col items-center space-y-2 group"
               >
-                <span className="text-sm font-semibold">{dayNum}</span>
-                {hasEvent && !isToday && (
-                  <div className="absolute bottom-1.5 w-1 h-1 bg-primary rounded-full" />
-                )}
-              </motion.button>
+                <span className="text-[10px] font-bold text-slate-400 uppercase">{date.toLocaleString('default', { weekday: 'short' })}</span>
+                <div className={cn(
+                  "w-10 h-14 rounded-2xl flex flex-col items-center justify-center transition-all relative",
+                  isSelected ? "bg-primary text-white shadow-lg shadow-primary/20 scale-110" : 
+                  isToday ? "bg-primary/10 text-primary" : "bg-slate-50 text-slate-600 hover:bg-slate-100"
+                )}>
+                  <span className="text-sm font-bold">{date.getDate()}</span>
+                  {event && (
+                    <div className={cn(
+                      "w-1 h-1 rounded-full mt-1",
+                      isSelected ? "bg-white" : "bg-primary"
+                    )} />
+                  )}
+                </div>
+              </button>
             );
           })}
         </div>
       </div>
 
-          {/* Upcoming Appointments */}
-          <div className="space-y-4">
-            <h3 className="font-bold text-slate-900 px-2">Upcoming Visits</h3>
-            <div className="space-y-4">
-              {appointments.length === 0 && <p className="text-center text-slate-400 py-4">No appointments scheduled.</p>}
-              {appointments.map((apt) => (
-                <motion.div
-                  key={apt.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="glass-card p-5 rounded-3xl space-y-4 group"
-                >
-                  <div className="flex justify-between items-start">
-                    <div className="space-y-1">
-                      <h4 className="font-bold text-slate-900">{apt.title}</h4>
-                      <div className="flex items-center text-slate-400 text-xs space-x-3">
-                        <div className="flex items-center space-x-1">
-                          <Clock className="w-3 h-3" />
-                          <span>
-                            {apt.date?.toDate ? apt.date.toDate().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Pending...'}
-                          </span>
-                        </div>
-                        {apt.location && (
-                          <div className="flex items-center space-x-1">
-                            <MapPin className="w-3 h-3" />
-                            <span>{apt.location}</span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end space-y-2">
-                      <div className={cn(
-                        "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider",
-                        apt.type === 'checkup' ? "bg-secondary/10 text-secondary" : "bg-peach/30 text-orange-600"
-                      )}>
-                        {apt.type}
-                      </div>
-                      <button 
-                        onClick={() => deleteAppointment(apt.id)}
-                        className="opacity-0 group-hover:opacity-100 p-1 text-slate-300 hover:text-red-500 transition-all"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                  <button className="w-full py-3 rounded-2xl border border-slate-100 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors">
-                    View Details
-                  </button>
-                </motion.div>
-              ))}
-            </div>
-          </div>
-        </>
-      ) : (
-        <div className="space-y-4">
-          <div className="px-2">
-            <h3 className="font-bold text-slate-900">Clinical Milestones</h3>
-            <p className="text-sm text-slate-500">Track your recommended tests and checkups.</p>
-          </div>
-          <div className="space-y-3">
-            {PREGNANCY_MILESTONES.map((milestone) => {
-              const isPast = currentWeek >= milestone.week;
-              const isCompleted = completedMilestones.includes(milestone.week);
-              const isCurrent = currentWeek >= milestone.week - 1 && currentWeek <= milestone.week + 1;
-
-              return (
-                <motion.div
-                  key={milestone.week}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className={cn(
-                    "glass-card p-4 rounded-3xl flex items-start space-x-4 transition-all",
-                    isCompleted ? "opacity-60" : isCurrent ? "border-2 border-primary/30 shadow-lg shadow-primary/10" : ""
-                  )}
-                >
-                  <button 
-                    onClick={() => toggleMilestone(milestone.week)}
-                    className={cn(
-                      "mt-1 rounded-full transition-colors",
-                      isCompleted ? "text-primary" : isPast ? "text-red-400" : "text-slate-300 hover:text-primary"
-                    )}
-                  >
-                    {isCompleted ? <CheckCircle2 className="w-6 h-6" /> : <Circle className="w-6 h-6" />}
-                  </button>
-                  <div className="flex-1 space-y-1">
-                    <div className="flex justify-between items-start">
-                      <h4 className={cn("font-bold", isCompleted ? "text-slate-500 line-through" : "text-slate-900")}>
-                        {milestone.title}
-                      </h4>
-                      <span className="text-xs font-bold text-slate-400 bg-slate-100 px-2 py-1 rounded-full">
-                        Week {milestone.week}
-                      </span>
-                    </div>
-                    <p className="text-sm text-slate-500">{milestone.description}</p>
-                    {isPast && !isCompleted && (
-                      <p className="text-xs font-bold text-red-500 mt-2">Overdue</p>
-                    )}
-                  </div>
-                </motion.div>
-              );
-            })}
+      {/* Upcoming Visits (Point 10) */}
+      <div className="space-y-4">
+        <div className="flex justify-between items-center px-2">
+          <h3 className="text-lg font-bold text-slate-900">Visits</h3>
+          <div className="flex p-1 bg-slate-100 rounded-xl">
+            {(['upcoming', 'completed'] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setVisitTab(tab)}
+                className={cn(
+                  "px-4 py-1.5 text-[10px] font-bold rounded-lg transition-all capitalize",
+                  visitTab === tab ? "bg-white text-primary shadow-sm" : "text-slate-400"
+                )}
+              >
+                {tab}
+              </button>
+            ))}
           </div>
         </div>
-      )}
+
+        <div className="space-y-4">
+          {filteredAppointments.length === 0 ? (
+            <div className="text-center py-12 glass-card rounded-[32px]">
+              <CalendarDays className="w-12 h-12 text-slate-200 mx-auto mb-3" />
+              <p className="text-slate-400 text-sm italic">No {visitTab} visits found.</p>
+            </div>
+          ) : (
+            filteredAppointments.map((appt) => (
+              <motion.div
+                key={appt.id}
+                layout
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className={cn(
+                  "glass-card p-5 rounded-[32px] flex items-start space-x-4 border border-white",
+                  appt.completed && "opacity-60 grayscale-[0.5]"
+                )}
+              >
+                <button onClick={() => toggleAppointment(appt)} className="mt-1">
+                  {appt.completed ? (
+                    <CheckCircle2 className="w-6 h-6 text-green-500" />
+                  ) : (
+                    <Circle className="w-6 h-6 text-slate-300" />
+                  )}
+                </button>
+                <div className="flex-1 space-y-2">
+                  <div className="flex justify-between items-start">
+                    <h4 className={cn("font-bold text-slate-900", appt.completed && "line-through text-slate-500")}>
+                      {appt.title}
+                    </h4>
+                    <span className="text-[10px] font-bold text-primary bg-primary/10 px-2 py-1 rounded-full">
+                      {appt.type}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-[11px] text-slate-500 font-medium">
+                    <div className="flex items-center space-x-1">
+                      <Clock className="w-3 h-3" />
+                      <span>{appt.date} • {appt.time}</span>
+                    </div>
+                    {appt.location && (
+                      <div className="flex items-center space-x-1">
+                        <MapPin className="w-3 h-3" />
+                        <span>{appt.location}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <button onClick={() => deleteAppointment(appt.id)} className="text-slate-300 hover:text-red-400">
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </motion.div>
+            ))
+          )}
+        </div>
+      </div>
 
       {/* Add Appointment Modal */}
       <AnimatePresence>
-        {showAddModal && (
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-end sm:items-center justify-center p-4">
+        {isAdding && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-slate-900/40 backdrop-blur-sm">
             <motion.div
-              initial={{ y: '100%' }}
-              animate={{ y: 0 }}
-              exit={{ y: '100%' }}
-              className="bg-white w-full max-w-md rounded-t-[32px] sm:rounded-[32px] p-8 space-y-6 shadow-2xl"
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="w-full max-w-sm bg-white rounded-[40px] p-8 shadow-2xl space-y-6"
             >
               <div className="flex justify-between items-center">
-                <h3 className="text-xl font-bold text-slate-900">Add Appointment</h3>
-                <button onClick={() => setShowAddModal(false)} className="p-2 text-slate-400 hover:text-slate-600">
+                <h3 className="text-xl font-bold text-slate-900">New Visit</h3>
+                <button onClick={() => setIsAdding(false)} className="p-2 text-slate-400">
                   <X className="w-6 h-6" />
                 </button>
               </div>
-
+              
               <div className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-sm font-bold text-slate-700">Title</label>
-                  <input 
-                    type="text" 
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Ultrasound"
-                    className="w-full p-4 bg-slate-50 rounded-2xl border-none focus:ring-2 focus:ring-primary/20"
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-400 uppercase">Title</label>
+                  <input
+                    type="text"
+                    value={newAppt.title}
+                    onChange={(e) => setNewAppt({ ...newAppt, title: e.target.value })}
+                    placeholder="Regular Checkup"
+                    className="w-full bg-slate-50 border border-slate-100 rounded-2xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <label className="text-sm font-bold text-slate-700">Date</label>
-                    <input 
-                      type="date" 
-                      value={date}
-                      onChange={(e) => setDate(e.target.value)}
-                      className="w-full p-4 bg-slate-50 rounded-2xl border-none focus:ring-2 focus:ring-primary/20"
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-400 uppercase">Time</label>
+                    <input
+                      type="time"
+                      value={newAppt.time}
+                      onChange={(e) => setNewAppt({ ...newAppt, time: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-100 rounded-2xl px-4 py-3 focus:outline-none"
                     />
                   </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-bold text-slate-700">Time</label>
-                    <input 
-                      type="time" 
-                      value={time}
-                      onChange={(e) => setTime(e.target.value)}
-                      className="w-full p-4 bg-slate-50 rounded-2xl border-none focus:ring-2 focus:ring-primary/20"
-                    />
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-400 uppercase">Type</label>
+                    <select
+                      value={newAppt.type}
+                      onChange={(e) => setNewAppt({ ...newAppt, type: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-100 rounded-2xl px-4 py-3 focus:outline-none"
+                    >
+                      <option value="checkup">Checkup</option>
+                      <option value="ultrasound">Ultrasound</option>
+                      <option value="lab">Lab Test</option>
+                      <option value="other">Other</option>
+                    </select>
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-bold text-slate-700">Location</label>
-                  <input 
-                    type="text" 
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="e.g. City Hospital"
-                    className="w-full p-4 bg-slate-50 rounded-2xl border-none focus:ring-2 focus:ring-primary/20"
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-400 uppercase">Location</label>
+                  <input
+                    type="text"
+                    value={newAppt.location}
+                    onChange={(e) => setNewAppt({ ...newAppt, location: e.target.value })}
+                    placeholder="City Hospital"
+                    className="w-full bg-slate-50 border border-slate-100 rounded-2xl px-4 py-3 focus:outline-none"
                   />
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-bold text-slate-700">Type</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['checkup', 'ultrasound', 'lab', 'other'] as const).map((t) => (
-                      <button
-                        key={t}
-                        onClick={() => setType(t)}
-                        className={cn(
-                          "py-3 rounded-xl text-xs font-bold uppercase tracking-wider transition-all",
-                          type === t ? "bg-primary text-white" : "bg-slate-50 text-slate-500"
-                        )}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               </div>
 
               <button
                 onClick={handleAddAppointment}
-                className="w-full py-4 bg-primary text-white rounded-2xl font-bold text-lg shadow-lg shadow-primary/20 hover:opacity-90 transition-opacity"
+                disabled={!newAppt.title}
+                className="w-full py-4 bg-primary text-white rounded-2xl font-bold shadow-lg shadow-primary/20 disabled:opacity-50"
               >
-                Schedule
+                Schedule Visit
               </button>
             </motion.div>
           </div>

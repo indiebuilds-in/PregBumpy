@@ -12,6 +12,13 @@
         "photoURL": { "type": "string", "description": "URL to the user's profile photo." },
         "role": { "type": "string", "enum": ["admin", "user"] },
         "completedMilestones": { "type": "array", "items": { "type": "integer" } },
+        "age": { "type": "integer" },
+        "bloodGroup": { "type": "string" },
+        "doctorName": { "type": "string" },
+        "hospitalName": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "pregnancyType": { "type": "string" },
+        "conditions": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "dueDate"]
@@ -29,16 +36,19 @@
       },
       "required": ["uid", "name", "severity", "timestamp"]
     },
-    "WeightLog": {
-      "title": "Weight Log",
-      "description": "A record of the user's weight.",
+    "HealthLog": {
+      "title": "Health Log",
+      "description": "A record of the user's health metrics (weight, BP, heartbeat, urine).",
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
-        "weight": { "type": "number" },
-        "date": { "type": "string", "format": "date" }
+        "type": { "type": "string", "enum": ["weight", "bp", "heartbeat", "urine", "other"] },
+        "value": { "type": "string" },
+        "unit": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string" }
       },
-      "required": ["uid", "weight", "date"]
+      "required": ["uid", "type", "value", "timestamp"]
     },
     "Appointment": {
       "title": "Appointment",
@@ -50,9 +60,10 @@
         "date": { "type": "string", "format": "date-time" },
         "location": { "type": "string" },
         "type": { "type": "string", "enum": ["checkup", "ultrasound", "lab", "other"] },
-        "notes": { "type": "string" }
+        "notes": { "type": "string" },
+        "completed": { "type": "boolean" }
       },
-      "required": ["uid", "title", "date", "type"]
+      "required": ["uid", "title", "date", "type", "completed"]
     },
     "MoodLog": {
       "title": "Mood Log",
@@ -71,11 +82,27 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
+        "week": { "type": "integer" },
         "text": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "isSuggested": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "week", "text", "completed", "createdAt"]
+    },
+    "CustomMilestone": {
+      "title": "Custom Milestone",
+      "description": "A user-defined milestone.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "week": { "type": "integer" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
         "completed": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "text", "completed", "createdAt"]
+      "required": ["uid", "week", "title", "completed", "createdAt"]
     }
   },
   "firestore": {
@@ -87,9 +114,9 @@
       "schema": "SymptomLog",
       "description": "User's symptom logs."
     },
-    "/users/{uid}/weight/{logId}": {
-      "schema": "WeightLog",
-      "description": "User's weight history."
+    "/users/{uid}/health/{logId}": {
+      "schema": "HealthLog",
+      "description": "User's health history (weight, BP, etc.)."
     },
     "/users/{uid}/appointments/{aptId}": {
       "schema": "Appointment",
@@ -102,6 +129,10 @@
     "/users/{uid}/goals/{goalId}": {
       "schema": "Goal",
       "description": "User's weekly goals."
+    },
+    "/users/{uid}/customMilestones/{milestoneId}": {
+      "schema": "CustomMilestone",
+      "description": "User's custom milestones."
     }
   }
 }

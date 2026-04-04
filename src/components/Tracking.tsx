@@ -99,6 +99,17 @@ export default function Tracking({ activeTab: propActiveTab, setActiveTab: setPr
     return logs.length > 0 ? logs[0].value : '--';
   };
 
+  const deleteLog = async (logId: string) => {
+    if (!auth.currentUser) return;
+    if (!window.confirm('Are you sure you want to delete this log?')) return;
+    try {
+      await deleteDoc(doc(db, `users/${auth.currentUser.uid}/health`, logId));
+      hapticFeedback.success();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${auth.currentUser.uid}/health/${logId}`);
+    }
+  };
+
   return (
     <div className="space-y-8 pb-24">
       <header className="flex justify-between items-center px-2">
@@ -165,6 +176,52 @@ export default function Tracking({ activeTab: propActiveTab, setActiveTab: setPr
             data={getChartData('heartbeat')}
             onPointClick={(data) => handleEdit(data.original)}
           />
+
+          {/* Recent History List for easier editing */}
+          <div className="space-y-4 mt-8">
+            <h3 className="text-lg font-bold text-slate-900 px-2">Recent Logs</h3>
+            <div className="space-y-3">
+              {healthLogs.length === 0 ? (
+                <p className="text-center py-8 text-slate-400 text-sm italic">No logs yet.</p>
+              ) : (
+                healthLogs.slice(0, 10).map((log) => (
+                  <div key={log.id} className="glass-card p-4 rounded-3xl flex items-center justify-between border border-white">
+                    <div className="flex items-center space-x-3">
+                      <div className={cn(
+                        "w-10 h-10 rounded-2xl flex items-center justify-center",
+                        log.type === 'weight' ? "bg-primary/10 text-primary" : 
+                        log.type === 'bp' ? "bg-blue-50 text-blue-500" : 
+                        log.type === 'heartbeat' ? "bg-red-50 text-red-500" : "bg-amber-50 text-amber-500"
+                      )}>
+                        {log.type === 'weight' ? <Scale className="w-5 h-5" /> : 
+                         log.type === 'bp' ? <Activity className="w-5 h-5" /> : 
+                         log.type === 'heartbeat' ? <Heart className="w-5 h-5" /> : <Droplets className="w-5 h-5" />}
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-bold text-slate-900 capitalize">{log.type}</h4>
+                        <p className="text-[10px] text-slate-400">
+                          {log.timestamp instanceof Timestamp ? log.timestamp.toDate().toLocaleString() : 'Just now'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center space-x-4">
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-slate-900">{log.value} {log.unit}</p>
+                      </div>
+                      <div className="flex space-x-1">
+                        <button 
+                          onClick={() => handleEdit(log)}
+                          className="p-2 text-slate-400 hover:text-primary transition-colors"
+                        >
+                          <Plus className="w-4 h-4 rotate-45" /> {/* Using Plus rotated as an edit icon placeholder or just use edit icon if available */}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
@@ -304,7 +361,15 @@ function HealthCard({ title, value, unit, icon, color, data, onPointClick }: { t
 
       <div className="h-40 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} onClick={(e: any) => e && e.activePayload && onPointClick?.(e.activePayload[0].payload)}>
+          <AreaChart 
+            data={data} 
+            margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+            onClick={(e: any) => {
+              if (e && e.activePayload && e.activePayload.length > 0) {
+                onPointClick?.(e.activePayload[0].payload);
+              }
+            }}
+          >
             <defs>
               <linearGradient id={`color${color}`} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor={strokeColor} stopOpacity={0.3}/>
@@ -331,7 +396,16 @@ function HealthCard({ title, value, unit, icon, color, data, onPointClick }: { t
               strokeWidth={3}
               fillOpacity={1} 
               fill={`url(#color${color})`} 
-              activeDot={{ r: 6, strokeWidth: 0, fill: strokeColor }}
+              activeDot={{ 
+                r: 6, 
+                strokeWidth: 0, 
+                fill: strokeColor,
+                onClick: (e: any, payload: any) => {
+                  if (payload && payload.payload) {
+                    onPointClick?.(payload.payload);
+                  }
+                }
+              }}
             />
           </AreaChart>
         </ResponsiveContainer>

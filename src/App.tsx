@@ -29,19 +29,41 @@ export default function App() {
   const [showWelcome, setShowWelcome] = useState(false);
 
   useEffect(() => {
+    if (screen === 'welcome') {
+      const timer = setTimeout(() => {
+        setScreen('dashboard');
+      }, 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [screen]);
+
+  useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       setIsAuthReady(true);
       
       if (firebaseUser) {
-        // Test connection
-        try {
-          await getDocFromServer(doc(db, 'test', 'connection'));
-        } catch (error) {
-          if (error instanceof Error && error.message.includes('the client is offline')) {
-            console.error("Please check your Firebase configuration.");
+        // Test connection with retries
+        const testConnection = async (retries = 3) => {
+          for (let i = 0; i < retries; i++) {
+            try {
+              await getDocFromServer(doc(db, 'test', 'connection'));
+              console.log("Firestore connection successful.");
+              return true;
+            } catch (error) {
+              console.warn(`Firestore connection attempt ${i + 1} failed:`, error);
+              if (i === retries - 1) {
+                if (error instanceof Error && (error.message.includes('the client is offline') || error.message.includes('unavailable'))) {
+                  console.error("Please check your Firebase configuration. The backend might be unreachable or the database ID might be incorrect.");
+                }
+              } else {
+                await new Promise(resolve => setTimeout(resolve, 2000));
+              }
+            }
           }
-        }
+          return false;
+        };
+        testConnection();
       } else {
         setProfile(null);
         setScreen('onboarding');
@@ -60,15 +82,17 @@ export default function App() {
       if (snapshot.exists()) {
         const data = snapshot.data();
         setProfile(data);
-        if (screen === 'onboarding' && !showWelcome) {
-          setShowWelcome(true);
-          setScreen('welcome');
-          setTimeout(() => {
-            setScreen('dashboard');
-          }, 3000);
-        }
+        
+        // Only trigger welcome if we are on onboarding and haven't shown it
+        setScreen(current => {
+          if (current === 'onboarding' && !showWelcome) {
+            setShowWelcome(true);
+            return 'welcome';
+          }
+          return current;
+        });
       } else {
-        setScreen('onboarding');
+        setScreen(current => (current !== 'onboarding' && current !== 'welcome') ? 'onboarding' : current);
       }
     }, (error) => {
       // Only log if user is still logged in to avoid logout-related permission errors

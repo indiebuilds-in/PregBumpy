@@ -8,6 +8,8 @@ import firebaseConfig from '../firebase-applet-config.json';
 // Initialize Firebase SDK
 const app = initializeApp(firebaseConfig);
 
+console.log(`Initializing Firestore with Project ID: ${firebaseConfig.projectId} and Database ID: ${firebaseConfig.firestoreDatabaseId || '(default)'}`);
+
 // Use the named database if provided in config, otherwise default
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)');
 export const auth = getAuth(app);

@@ -16,6 +16,7 @@ import AIAssistant from './components/AIAssistant';
 import Calendar from './components/Calendar';
 import Profile from './components/Profile';
 import BottomNav from './components/BottomNav';
+import BabyVisualization from './components/BabyVisualization';
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('onboarding');
@@ -271,5 +272,3 @@ export default function App() {
     </div>
   );
 }
-
-import BabyVisualization from './components/BabyVisualization';

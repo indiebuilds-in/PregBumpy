@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronRight, Sparkles, Heart, Activity, Loader2, Calendar as CalendarIcon } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
+import { getDueDateFromLMP, calculatePregnancyStats } from '../lib/pregnancyUtils';
 
 interface OnboardingProps {
   onComplete: (data: { dueDate: string; currentWeek: number }) => void;
@@ -33,8 +34,19 @@ const slides = [
 
 export default function Onboarding({ onComplete, onLogin, isLoggedIn, isLoading }: OnboardingProps) {
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [lmpDate, setLmpDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [currentWeek, setCurrentWeek] = useState<number | ''>('');
+
+  useEffect(() => {
+    if (lmpDate) {
+      const calculatedDueDate = getDueDateFromLMP(lmpDate);
+      setDueDate(calculatedDueDate);
+      
+      const stats = calculatePregnancyStats(calculatedDueDate);
+      setCurrentWeek(stats.currentWeek);
+    }
+  }, [lmpDate]);
 
   const nextSlide = () => {
     if (currentSlide === slides.length - 1) {
@@ -52,8 +64,8 @@ export default function Onboarding({ onComplete, onLogin, isLoggedIn, isLoading 
 
   if (isLoggedIn) {
     return (
-      <div className="fixed inset-0 bg-cream flex flex-col items-center justify-between p-8 z-50">
-        <div className="flex-1 flex flex-col items-center justify-center w-full max-w-md">
+      <div className="fixed inset-0 bg-cream flex flex-col items-center justify-between p-8 z-50 overflow-y-auto">
+        <div className="flex-1 flex flex-col items-center justify-center w-full max-w-md py-8">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -71,6 +83,22 @@ export default function Onboarding({ onComplete, onLogin, isLoggedIn, isLoading 
               </p>
               
               <div className="space-y-4 text-left mt-8">
+                <div className="space-y-2">
+                  <label className="text-sm font-bold text-slate-700">Last Menstrual Period (LMP)</label>
+                  <input 
+                    type="date" 
+                    value={lmpDate}
+                    onChange={(e) => setLmpDate(e.target.value)}
+                    className="w-full p-4 bg-white rounded-2xl border-none focus:ring-2 focus:ring-primary/20 shadow-sm"
+                  />
+                  <p className="text-[10px] text-slate-400 px-1 italic">Optional: We'll calculate your due date for you.</p>
+                </div>
+
+                <div className="relative py-2">
+                  <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-100"></div></div>
+                  <div className="relative flex justify-center text-xs uppercase"><span className="bg-cream px-2 text-slate-300 font-bold">OR</span></div>
+                </div>
+
                 <div className="space-y-2">
                   <label className="text-sm font-bold text-slate-700">Estimated Due Date</label>
                   <input 

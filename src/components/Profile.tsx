@@ -7,6 +7,7 @@ import { db, auth, handleFirestoreError, OperationType } from '../firebase';
 import { UserProfile } from '../types';
 import { cn } from '@/src/lib/utils';
 import { hapticFeedback } from '../lib/haptics';
+import { getDueDateFromLMP, calculatePregnancyStats } from '../lib/pregnancyUtils';
 
 export default function Profile({ profile: initialProfile }: { profile: UserProfile | null }) {
   const [profile, setProfile] = useState<UserProfile | null>(initialProfile);
@@ -60,9 +61,14 @@ export default function Profile({ profile: initialProfile }: { profile: UserProf
 
   const handleCalculateDueDate = () => {
     if (!lmpDate) return;
-    const lmp = new Date(lmpDate);
-    lmp.setDate(lmp.getDate() + 280);
-    setEditData(prev => ({ ...prev, dueDate: lmp.toISOString().split('T')[0] }));
+    const calculatedDueDate = getDueDateFromLMP(lmpDate);
+    const stats = calculatePregnancyStats(calculatedDueDate);
+    
+    setEditData(prev => ({ 
+      ...prev, 
+      dueDate: calculatedDueDate,
+      currentWeek: stats.currentWeek
+    }));
     setIsCalculating(false);
     hapticFeedback.success();
   };
@@ -76,13 +82,19 @@ export default function Profile({ profile: initialProfile }: { profile: UserProf
         <div className="flex space-x-2">
           <motion.button
             whileTap={{ scale: 0.9 }}
-            onClick={() => setIsEditing(!isEditing)}
+            onClick={() => {
+              if (isEditing) {
+                handleUpdateProfile();
+              } else {
+                setIsEditing(true);
+              }
+            }}
             className={cn(
               "p-3 rounded-2xl shadow-lg transition-all",
               isEditing ? "bg-green-500 text-white shadow-green-500/20" : "bg-white text-slate-900 shadow-slate-200/50"
             )}
           >
-            {isEditing ? <Save className="w-5 h-5" onClick={handleUpdateProfile} /> : <Edit2 className="w-5 h-5" />}
+            {isEditing ? <Save className="w-5 h-5" /> : <Edit2 className="w-5 h-5" />}
           </motion.button>
           <motion.button
             whileTap={{ scale: 0.9 }}

@@ -19,9 +19,6 @@ interface DashboardProps {
 export default function Dashboard({ profile, setScreen, updateProfile, setTrackTab }: DashboardProps) {
   const [insight, setInsight] = useState<string>('');
   const [loadingInsight, setLoadingInsight] = useState(false);
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [newGoal, setNewGoal] = useState('');
-  const [isAddingGoal, setIsAddingGoal] = useState(false);
   const [milestoneTab, setMilestoneTab] = useState<'current' | 'upcoming' | 'completed'>('current');
   const [customMilestones, setCustomMilestones] = useState<CustomMilestone[]>([]);
   const [isAddingMilestone, setIsAddingMilestone] = useState(false);
@@ -45,16 +42,6 @@ export default function Dashboard({ profile, setScreen, updateProfile, setTrackT
   useEffect(() => {
     if (!auth.currentUser) return;
     const userId = auth.currentUser.uid;
-
-    const goalsQuery = query(
-      collection(db, `users/${userId}/goals`),
-      where('week', '==', activeWeek),
-      orderBy('createdAt', 'desc')
-    );
-
-    const unsubscribeGoals = onSnapshot(goalsQuery, (snapshot) => {
-      setGoals(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Goal)));
-    }, (err) => handleFirestoreError(err, OperationType.LIST, `users/${userId}/goals`));
 
     const milestonesQuery = query(
       collection(db, `users/${userId}/customMilestones`),
@@ -86,36 +73,11 @@ export default function Dashboard({ profile, setScreen, updateProfile, setTrackT
     }, (err) => handleFirestoreError(err, OperationType.LIST, `users/${userId}/symptoms`));
 
     return () => {
-      unsubscribeGoals();
       unsubscribeMilestones();
       unsubscribeHealth();
       unsubscribeSymptoms();
     };
   }, [activeWeek]);
-
-  // Auto-populate suggested goals
-  useEffect(() => {
-    if (!auth.currentUser || goals.length > 0) return;
-    const userId = auth.currentUser.uid;
-    const suggested = SUGGESTED_GOALS[activeWeek] || [];
-    
-    suggested.forEach(async (goal) => {
-      try {
-        await addDoc(collection(db, `users/${userId}/goals`), {
-          uid: userId,
-          week: activeWeek,
-          text: goal.text,
-          type: goal.type,
-          dailyProgress: goal.type === 'daily' ? [false, false, false, false, false, false, false] : null,
-          completed: false,
-          isSuggested: true,
-          createdAt: serverTimestamp()
-        });
-      } catch (err) {
-        console.error("Failed to add suggested goal:", err);
-      }
-    });
-  }, [activeWeek, goals.length]);
 
   const fetchInsight = async () => {
     setLoadingInsight(true);
@@ -135,60 +97,6 @@ export default function Dashboard({ profile, setScreen, updateProfile, setTrackT
       hapticFeedback.error();
     } finally {
       setLoadingInsight(false);
-    }
-  };
-
-  const handleAddGoal = async () => {
-    if (!auth.currentUser || !newGoal.trim()) return;
-    const userId = auth.currentUser.uid;
-    hapticFeedback.medium();
-    try {
-      await addDoc(collection(db, `users/${userId}/goals`), {
-        uid: userId,
-        week: currentWeek,
-        text: newGoal,
-        completed: false,
-        isSuggested: false,
-        createdAt: serverTimestamp()
-      });
-      setNewGoal('');
-      setIsAddingGoal(false);
-      hapticFeedback.success();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `users/${userId}/goals`);
-    }
-  };
-
-  const toggleGoal = async (goal: Goal) => {
-    if (!auth.currentUser) return;
-    hapticFeedback.light();
-    try {
-      await updateDoc(doc(db, `users/${auth.currentUser.uid}/goals`, goal.id), {
-        completed: !goal.completed
-      });
-      if (!goal.completed) hapticFeedback.success();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${auth.currentUser.uid}/goals`);
-    }
-  };
-
-  const toggleDailyGoal = async (goal: Goal, dayIdx: number) => {
-    if (!auth.currentUser || !goal.dailyProgress) return;
-    hapticFeedback.light();
-    const newProgress = [...goal.dailyProgress];
-    newProgress[dayIdx] = !newProgress[dayIdx];
-    
-    // Check if all days are completed
-    const allCompleted = newProgress.every(v => v);
-    
-    try {
-      await updateDoc(doc(db, `users/${auth.currentUser.uid}/goals`, goal.id), {
-        dailyProgress: newProgress,
-        completed: allCompleted
-      });
-      if (newProgress[dayIdx]) hapticFeedback.success();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${auth.currentUser.uid}/goals`);
     }
   };
 
@@ -268,12 +176,6 @@ export default function Dashboard({ profile, setScreen, updateProfile, setTrackT
       return profile?.completedMilestones?.includes(m.week);
     });
   }, [milestoneTab, activeWeek, customMilestones, profile?.completedMilestones]);
-
-  const goalProgress = useMemo(() => {
-    if (goals.length === 0) return 0;
-    const completed = goals.filter(g => g.completed).length;
-    return Math.round((completed / goals.length) * 100);
-  }, [goals]);
 
   return (
     <div className="space-y-8 pb-24">
@@ -510,107 +412,6 @@ export default function Dashboard({ profile, setScreen, updateProfile, setTrackT
               ))
             )}
           </div>
-        </div>
-      </div>
-
-      {/* Weekly Goals (Point 4) */}
-      <div className="space-y-4">
-        <div className="flex justify-between items-center px-2">
-          <div className="space-y-0.5">
-            <h3 className="text-lg font-bold text-slate-900">Weekly Goals</h3>
-            <div className="flex items-center space-x-2">
-              <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                <div className="h-full bg-green-500" style={{ width: `${goalProgress}%` }} />
-              </div>
-              <span className="text-[10px] font-bold text-slate-400">{goalProgress}%</span>
-            </div>
-          </div>
-          <motion.button
-            whileTap={{ scale: 0.9 }}
-            onClick={() => setIsAddingGoal(!isAddingGoal)}
-            className="p-1.5 rounded-full bg-primary/10 text-primary"
-          >
-            <Plus className="w-5 h-5" />
-          </motion.button>
-        </div>
-
-        <AnimatePresence>
-          {isAddingGoal && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="px-2 overflow-hidden"
-            >
-              <div className="flex space-x-2 mb-4">
-                <input
-                  type="text"
-                  value={newGoal}
-                  onChange={(e) => setNewGoal(e.target.value)}
-                  placeholder="Add a goal..."
-                  className="flex-1 bg-white border border-slate-200 rounded-2xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-                <button
-                  onClick={handleAddGoal}
-                  className="bg-primary text-white px-4 py-2 rounded-2xl text-sm font-bold"
-                >
-                  Add
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <div className="space-y-3">
-          {goals.map((goal) => (
-            <motion.div
-              key={goal.id}
-              className={cn(
-                "glass-card p-4 rounded-[24px] flex flex-col space-y-4 transition-all",
-                goal.completed ? "opacity-60 bg-slate-50/50" : "bg-white"
-              )}
-            >
-              <div className="flex items-center space-x-4">
-                <button onClick={() => goal.type === 'daily' ? null : toggleGoal(goal)}>
-                  {goal.completed ? (
-                    <CheckCircle2 className="w-6 h-6 text-green-500" />
-                  ) : (
-                    <Circle className="w-6 h-6 text-slate-300" />
-                  )}
-                </button>
-                <span className={cn(
-                  "text-sm font-medium flex-1",
-                  goal.completed ? "text-slate-400 line-through" : "text-slate-700"
-                )}>
-                  {goal.text}
-                </span>
-                {goal.isSuggested && (
-                  <span className="text-[9px] font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full uppercase">Suggested</span>
-                )}
-              </div>
-
-              {goal.type === 'daily' && goal.dailyProgress && (
-                <div className="space-y-2 pt-2 border-t border-slate-50">
-                  <div className="grid grid-cols-7 gap-1">
-                    {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, i) => (
-                      <div key={i} className="text-center">
-                        <p className="text-[8px] font-bold text-slate-400 mb-1">{day}</p>
-                        <button
-                          onClick={() => toggleDailyGoal(goal, i)}
-                          className={cn(
-                            "w-8 h-8 rounded-lg flex items-center justify-center transition-all",
-                            goal.dailyProgress?.[i] ? "bg-green-500 text-white" : "bg-slate-100 text-slate-300"
-                          )}
-                        >
-                          {goal.dailyProgress?.[i] ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </motion.div>
-          ))}
         </div>
       </div>
 
